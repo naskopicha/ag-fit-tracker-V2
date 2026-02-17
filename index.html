@@ -1,0 +1,171 @@
+<!DOCTYPE html>
+<html lang="bg">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>AG Fit Tracker V2</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<style>
+body{margin:0;font-family:Arial;background:#0f1115;color:#fff}
+header{padding:15px;font-size:20px;font-weight:bold;text-align:center}
+nav{position:fixed;bottom:0;width:100%;display:flex;background:#1c1f26}
+nav button{flex:1;padding:15px;border:none;background:#1c1f26;color:#aaa;font-size:14px}
+nav button.active{color:#4CAF50}
+.section{display:none;padding:15px 15px 80px}
+.card{background:#1c1f26;padding:15px;border-radius:12px;margin-bottom:15px}
+input,select,button{padding:8px;margin:5px 0;border-radius:8px;border:none}
+button{background:#4CAF50;color:#fff;font-weight:bold}
+.progress{height:8px;background:#333;border-radius:5px;overflow:hidden}
+.bar{height:8px;background:#4CAF50}
+.foodItem{display:flex;justify-content:space-between;margin-bottom:5px}
+.small{font-size:13px;color:#aaa}
+</style>
+</head>
+<body>
+
+<header>💪 AG Fit Tracker V2</header>
+
+<div id="today" class="section"></div>
+<div id="stats" class="section"></div>
+<div id="settings" class="section"></div>
+
+<nav>
+<button onclick="showTab('today')" id="tabToday" class="active">Днес</button>
+<button onclick="showTab('stats')" id="tabStats">Статистика</button>
+<button onclick="showTab('settings')" id="tabSettings">Настройки</button>
+</nav>
+
+<script>
+let storage = JSON.parse(localStorage.getItem("agV2")) || {
+settings:{calGoal:3400,proGoal:160,targetWeight:95,rate:0.5},
+foods:{
+"Пилешко филе":{cal:120,pro:22,carb:0,fat:2},
+"Ориз":{cal:130,pro:2.5,carb:28,fat:0.3},
+"Яйца":{cal:155,pro:13,carb:1,fat:11},
+"Овес":{cal:389,pro:17,carb:66,fat:7}
+},
+days:{}
+};
+
+let todayDate=new Date().toISOString().split("T")[0];
+if(!storage.days[todayDate]) storage.days[todayDate]={meals:[],weight:null};
+
+function save(){localStorage.setItem("agV2",JSON.stringify(storage));renderAll();}
+
+function showTab(id){
+document.querySelectorAll(".section").forEach(s=>s.style.display="none");
+document.querySelectorAll("nav button").forEach(b=>b.classList.remove("active"));
+document.getElementById(id).style.display="block";
+document.getElementById("tab"+id.charAt(0).toUpperCase()+id.slice(1)).classList.add("active");
+}
+
+function renderToday(){
+let d=storage.days[todayDate];
+let total={cal:0,pro:0,carb:0,fat:0};
+d.meals.forEach(m=>{
+total.cal+=m.cal;
+total.pro+=m.pro;
+total.carb+=m.carb;
+total.fat+=m.fat;
+});
+
+let html=`<div class="card">
+🔥 ${total.cal}/${storage.settings.calGoal}
+<div class="progress"><div class="bar" style="width:${(total.cal/storage.settings.calGoal)*100}%"></div></div>
+🥩 ${total.pro}/${storage.settings.proGoal}g
+<div class="progress"><div class="bar" style="width:${(total.pro/storage.settings.proGoal)*100}%"></div></div>
+</div>`;
+
+html+=`<div class="card"><h3>Добави храна</h3>
+<select id="foodSelect">`;
+for(let f in storage.foods){html+=`<option>${f}</option>`;}
+html+=`</select>
+<input type="number" id="grams" placeholder="Грамове">
+<button onclick="addMeal()">Добави</button>
+</div>`;
+
+html+=`<div class="card"><h3>Хранения</h3>`;
+d.meals.forEach((m,i)=>{
+html+=`<div class="foodItem">${m.name} (${m.grams}g)
+<button onclick="deleteMeal(${i})">❌</button></div>`;
+});
+html+=`</div>`;
+
+html+=`<div class="card">
+<h3>Тегло</h3>
+<input type="number" id="weightInput" placeholder="Въведи тегло" value="${d.weight||''}">
+<button onclick="saveWeight()">Запази</button>
+</div>`;
+
+document.getElementById("today").innerHTML=html;
+}
+
+function addMeal(){
+let name=document.getElementById("foodSelect").value;
+let grams=parseFloat(document.getElementById("grams").value);
+if(!grams)return;
+let base=storage.foods[name];
+let factor=grams/100;
+storage.days[todayDate].meals.push({
+name:name,
+grams:grams,
+cal:base.cal*factor,
+pro:base.pro*factor,
+carb:base.carb*factor,
+fat:base.fat*factor
+});
+save();
+}
+
+function deleteMeal(i){storage.days[todayDate].meals.splice(i,1);save();}
+
+function saveWeight(){
+let w=parseFloat(document.getElementById("weightInput").value);
+storage.days[todayDate].weight=w;
+save();
+}
+
+function renderStats(){
+let dates=Object.keys(storage.days).slice(-30);
+let weights=[],labels=[];
+dates.forEach(d=>{
+labels.push(d);
+weights.push(storage.days[d].weight||null);
+});
+document.getElementById("stats").innerHTML=
+`<div class="card"><canvas id="weightChart"></canvas></div>`;
+new Chart(document.getElementById("weightChart"),{
+type:'line',
+data:{labels:labels,datasets:[{label:'Тегло',data:weights,borderColor:'#4CAF50'}]},
+options:{plugins:{legend:{labels:{color:'white'}}},scales:{x:{ticks:{color:'white'}},y:{ticks:{color:'white'}}}}
+});
+}
+
+function renderSettings(){
+let s=storage.settings;
+document.getElementById("settings").innerHTML=
+`<div class="card">
+🔥 Калории: <input type="number" value="${s.calGoal}" onchange="storage.settings.calGoal=this.value;save()"><br>
+🥩 Протеин: <input type="number" value="${s.proGoal}" onchange="storage.settings.proGoal=this.value;save()"><br>
+🎯 Целево тегло: <input type="number" value="${s.targetWeight}" onchange="storage.settings.targetWeight=this.value;save()"><br>
+<button onclick="exportCSV()">Експорт CSV</button>
+</div>`;
+}
+
+function exportCSV(){
+let csv="Дата,Тегло\n";
+for(let d in storage.days){
+csv+=d+","+(storage.days[d].weight||"")+"\n";
+}
+let blob=new Blob([csv],{type:"text/csv"});
+let url=URL.createObjectURL(blob);
+let a=document.createElement("a");
+a.href=url;a.download="AG_V2_Data.csv";a.click();
+}
+
+function renderAll(){renderToday();renderStats();renderSettings();}
+showTab('today');renderAll();
+</script>
+
+</body>
+</html>
